@@ -6,11 +6,12 @@ try:
     import re
     from ebooklib import epub
     from bs4 import BeautifulSoup
+    from send2trash import send2trash
 except ImportError as e:
     missing_module = str(e).split("'")[1]
     print(f"Error: Missing required library '{missing_module}'.")
     print("Please install the necessary libraries by running:")
-    print("pip install EbookLib beautifulsoup4")
+    print("pip install EbookLib beautifulsoup4 send2trash")
     print("Exiting...")
     time.sleep(3)
     sys.exit(1)
@@ -186,15 +187,18 @@ def prompt_user_to_delete(file_path, sentences):
             else:
                 print("    Invalid input. Please enter 'y' or 'n'.")
 
+    # Minimal: record whether user chose to act (delete/recycle) at all
+    should_recycle = should_delete
+
     if should_recycle:
-        # Determine delete mode once
-        should_delete = "--delete" in sys.argv
+        # Do NOT overwrite user's interactive decision. Use delete_mode to pick permanent vs recycle.
+        delete_mode = "--delete" in sys.argv
 
         try:
             parent_directory = os.path.dirname(file_path)
             print(f"    Recycling file: {file_path}...")
 
-            if should_delete:
+            if delete_mode:
                 os.remove(file_path)
                 print("    File deleted.")
             else:
@@ -211,7 +215,7 @@ def prompt_user_to_delete(file_path, sentences):
             if parent_directory and os.path.isdir(parent_directory):
                 try:
                     if not os.listdir(parent_directory):   # empty
-                        if should_delete:
+                        if delete_mode:
                             os.rmdir(parent_directory)
                             print(f"    Parent directory '{parent_directory}' deleted.")
                         else:
