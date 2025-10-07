@@ -56,13 +56,13 @@ def load_words_to_check(search_paths):
                                     words.update(lines_from_file)
                                     files_loaded.add(f"{filename} (as {encoding})")
                                 content_read = True
-                                break 
+                                break
                         except UnicodeDecodeError:
                             continue
                         except Exception as e:
                             print(f"\nWarning: Could not read '{filename}'. Error: {e}.")
                             break
-                    
+
                     if not content_read:
                          print(f"\nWarning: Could not decode '{filename}' with any of the attempted encodings.")
         except FileNotFoundError:
@@ -95,7 +95,7 @@ def check_for_inappropriate_words(file_path, search_pattern):
         False: If an error occurred that prevented a full scan.
     """
     print(f"--> Checking '{os.path.basename(file_path)}'...")
-    
+
     found_sentences = set()
 
     try:
@@ -115,7 +115,7 @@ def check_for_inappropriate_words(file_path, search_pattern):
                 item_name = item.get_name() or 'Unnamed Item'
                 print(f"    [Warning] Could not process section '{item_name}'. Reason: {e}")
                 continue
-        
+
         if not all_text:
             print(f"    [Error] Skipping \"{os.path.basename(file_path)}\" because no readable text content was found.")
             return False
@@ -152,14 +152,14 @@ def prompt_user_to_delete(file_path, sentences):
     print(f"    Found {instance_count} unique sentence(s) with inappropriate words/phrases.")
 
     should_delete = False
-    
+
     if instance_count > 10:
         while True:
             response = input("    List all instances (l), delete file directly (d), or skip (s)? (l/d/s): ").lower()
             if response == 'l':
                 for sentence in sentences:
                     print(f'    - "{sentence}"')
-                
+
                 delete_response = input("\n    Do you want to delete this file? (y/n): ").lower()
                 if delete_response == 'y':
                     should_delete = True
@@ -175,7 +175,7 @@ def prompt_user_to_delete(file_path, sentences):
         print("    The following sentences were flagged:")
         for sentence in sentences:
             print(f'    - "{sentence}"')
-        
+
         while True:
             response = input("\n    Do you want to delete this file? (y/n): ").lower()
             if response == 'y':
@@ -186,24 +186,44 @@ def prompt_user_to_delete(file_path, sentences):
             else:
                 print("    Invalid input. Please enter 'y' or 'n'.")
 
-    if should_delete:
+    if should_recycle:
+        # Determine delete mode once
+        should_delete = "--delete" in sys.argv
+
         try:
             parent_directory = os.path.dirname(file_path)
-            print(f"    Deleting file: {file_path}...")
-            os.remove(file_path)
-            print("    File deleted.")
+            print(f"    Recycling file: {file_path}...")
 
-            # If the parent directory is now empty, remove it.
-            if not os.listdir(parent_directory):
-                print(f"    Parent directory '{parent_directory}' is now empty. Deleting it...")
-                os.rmdir(parent_directory)
-                print("    Directory deleted.")
+            if should_delete:
+                os.remove(file_path)
+                print("    File deleted.")
+            else:
+                send2trash(file_path)
+                print("    File recycled.")
+        except FileNotFoundError:
+            print("    File not found, skipping.")
+        except IsADirectoryError:
+            print("    Path is a directory (expected file), skipping.")
+        except Exception as exc:
+            print(f"    Failed to remove '{file_path}': {exc}")
+        else:
+            # Only runs if no exception occurred above
+            if parent_directory and os.path.isdir(parent_directory):
+                try:
+                    if not os.listdir(parent_directory):   # empty
+                        if should_delete:
+                            os.rmdir(parent_directory)
+                            print(f"    Parent directory '{parent_directory}' deleted.")
+                        else:
+                            send2trash(parent_directory)
+                            print(f"    Parent directory '{parent_directory}' recycled.")
+                except Exception as exc:
+                    print(f"    Could not remove parent '{parent_directory}': {exc}")
 
-        except OSError as e:
-            print(f"    Error during deletion: {e}")
     else:
         print(f"    Skipping \"{os.path.basename(file_path)}\" as requested by user.")
     print("")
+
 
 
 def main():
@@ -216,7 +236,7 @@ def main():
     # Determine the target from command-line arguments.
     if len(sys.argv) == 2:
         path_from_arg = sys.argv[1]
-        
+
         # Scenario 1: The path is a directory.
         if os.path.isdir(path_from_arg):
             scan_path = os.path.abspath(path_from_arg)
@@ -232,7 +252,7 @@ def main():
             epub_files = [os.path.abspath(path_from_arg)]
             scan_path = os.path.dirname(epub_files[0]) # Use the file's directory for word lists.
             print(f"Scanning single file: {epub_files[0]}")
-        
+
         # Scenario 3: The path is invalid.
         else:
             print(f"Error: The provided path '{path_from_arg}' is not a valid directory or .epub file.")
@@ -256,7 +276,7 @@ def main():
             for file in files:
                 if file.endswith(".epub"):
                     epub_files.append(os.path.join(root, file))
-    
+
     # Scenario 5: Too many arguments.
     else:
         print("Usage: python your_script_name.py [optional_path_to_folder_or_file]")
@@ -268,10 +288,10 @@ def main():
 
     # Create a set of unique directories to search for word lists.
     paths_to_search_for_words = {script_dir, scan_path}
-    
+
     # Load search terms from both the script's directory and the target folder.
     words_to_check = load_words_to_check(paths_to_search_for_words)
-    
+
     if not words_to_check:
         print("\nWord list is empty. Cannot proceed with scanning.")
         sys.exit(1)
@@ -279,7 +299,7 @@ def main():
     # Pre-compile the regex for performance.
     try:
         search_pattern = re.compile(
-            r'\b(' + '|'.join(map(re.escape, words_to_check)) + r')\b', 
+            r'\b(' + '|'.join(map(re.escape, words_to_check)) + r')\b',
             re.IGNORECASE
         )
     except re.error as e:
@@ -291,16 +311,16 @@ def main():
     if file_count == 0:
         print("No .epub files were found to scan.")
         sys.exit(0)
-    
+
     print(f"\nFound {file_count} .epub file(s) to scan. Starting...\n")
 
     # Iterate through each found EPUB and scan it.
     for epub_path in epub_files:
         if not os.path.exists(epub_path):
             continue
-            
+
         scan_result = check_for_inappropriate_words(epub_path, search_pattern)
-        
+
         if isinstance(scan_result, list):
             prompt_user_to_delete(epub_path, scan_result)
         elif scan_result is None:
